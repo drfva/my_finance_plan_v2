@@ -12,7 +12,7 @@ import { giftPlanTable } from './gifts.js';
 import { renderIncomeReport } from './income-report.js';
 import { buildIncomeReport } from '../engine/income-report.js';
 import {categoryItemAmounts} from '../engine/expenses.js';
-import { expenseFactRows } from './expense-tracking.js';
+import { expenseFactRows } from './expense-facts.js';
 
 export const code = 'dashboard';
 export const title = () => 'Обзор';

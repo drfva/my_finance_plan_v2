@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
-import { baseExpenseFacts, expenseFactRows, trackedFacts } from '../src/ui/expense-tracking.js';
+import { baseExpenseFacts, expenseFactRows, trackedFacts } from '../src/ui/expense-facts.js';
 import { postIncomeForPlan } from '../src/core/income-deposit-worker.js';
 
 const entry = process.env.FINANCE_PGLITE_MODULE ? pathToFileURL(process.env.FINANCE_PGLITE_MODULE).href : '@electric-sql/pglite';
@@ -12,7 +12,9 @@ const db = new PGlite({ extensions: { pgcrypto } });
 test.after(() => db.close());
 await db.exec('create role service_role nologin bypassrls');
 for (const file of ['./000_supabase_stub.sql','../v2/install.sql']) {
-  await db.exec(await fs.readFile(new URL(file,import.meta.url),'utf8'));
+  // Seed and verify historical operations before applying the suspension below.
+  const sql=await fs.readFile(new URL(file,import.meta.url),'utf8');
+  await db.exec(sql.split('-- SOURCE: supabase/migrations/20261202135020_suspend_expense_journal.sql')[0]+(file.endsWith('install.sql')?'\ncommit;':''));
 }
 const owner = crypto.randomUUID(), outsider = crypto.randomUUID();
 await db.query("insert into auth.users (id,email) values ($1,'owner@example.test'),($2,'outsider@example.test')", [owner,outsider]);
@@ -308,4 +310,26 @@ test('внутренние поправки факта закрыты от пр�
     (select relrowsecurity from pg_class where oid='expense_tracking.purchase_fact_effects'::regclass) as rls`)).rows[0];
     assert.deepEqual(result,{table_access:false,anon_write:false,helper_access:false,rls:true});
   } finally { await db.exec('set role authenticated'); }
+});
+
+test('откат журнала сохраняет статистику и месячный ввод, запрещает операции и останавливает зачисления',async()=>{
+  const before=await get(), month=today.slice(0,7);
+  const totals=trackedFacts({tracking:before},fact);
+  await db.exec('reset role');
+  const sql=await fs.readFile(new URL('../supabase/migrations/20261202135020_suspend_expense_journal.sql',import.meta.url),'utf8');
+  await db.exec(sql); await db.exec(sql);
+  await db.exec('set role authenticated');
+  assert.deepEqual(await get(),before);
+  assert.deepEqual(trackedFacts({tracking:await get()},fact),totals);
+  await assert.rejects(command('purchase_save',buy,before.settings.revision),/permission denied/);
+  await assert.rejects(command('enable',{id:crypto.randomUUID(),date:today,title:'Счёт',amount:0}),/permission denied/);
+  await assert.rejects(rpc('expense_tracking_set_income_account',{p_plan:plan,p_period:'bonus',p_account:cash,p_revision:before.settings.revision}),/permission denied/);
+  const changed=await override(plan,month,'included-manual',6000,5000);
+  assert.equal(changed.fact_overrides.find(f=>f.category_id==='included-manual').amount,6000);
+  await db.exec('set role service_role');
+  try {
+    assert.equal(await rpc('expense_income_worker_read',{p_plan:plan}),null);
+    assert.equal(await rpc('expense_income_worker_post',{p_plan:plan,p_versions:{},p_rows:[]}),0);
+  } finally { await db.exec('set role authenticated'); }
+  assert.deepEqual((await get()).accounts,before.accounts);
 });

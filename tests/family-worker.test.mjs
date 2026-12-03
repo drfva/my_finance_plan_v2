@@ -70,7 +70,7 @@ test('сервер семьи: запрос без сессии и секрет�
   assert.equal(s.calls.length,0);
 });
 
-test('личные зачисления: проводка доступна только задаче с секретом',async()=>{
+test('откат журнала: старый пакет зачислений не проводит операций',async()=>{
   const s=server();
   const body=JSON.stringify({income_plan_ids:[user,user]});
   const url='https://worker.example.test';
@@ -79,10 +79,8 @@ test('личные зачисления: проводка доступна то�
   assert.deepEqual(s.calls,[]);
   const response=await s.handler(new Request(url,{method:'POST',headers:{'x-family-cron-secret':'server-scheduler-secret'},body}));
   assert.equal(response.status,200);
-  assert.deepEqual(await response.json(),{posted:1,errors:[]});
-  const writes=s.calls.filter(c=>c.name==='expense_income_worker_post');
-  assert.equal(writes.length,1);
-  assert.deepEqual(writes[0].args.p_rows,[{period_id:'p',amount:100000}]);
+  assert.deepEqual(await response.json(),{posted:0,errors:[],disabled:true});
+  assert.deepEqual(s.calls,[]);
 });
 
 test('сервер семьи: незавершённый больничный сохраняет прогнозы, не фиксируя его и последующие выплаты',async()=>{

@@ -1,0 +1,4 @@
+.tracking-fact-cell { display: grid; justify-items: end; gap: 4px; }
+.tracking-fact-amount { max-width: 130px; text-align: right; }
+.tracking-fact-amount::placeholder { color: var(--ink); opacity: 1; }
+.tracking-fact-cell small { white-space: normal; }

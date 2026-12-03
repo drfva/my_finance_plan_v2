@@ -4,7 +4,7 @@ import { familyBudget, familyYearBudget } from '../engine/family.js';
 import { inSeason, inSeasonMonth } from '../engine/expenses.js';
 import { expenseAmountOn } from '../engine/expense-seasons.js';
 import { amountSeasons, amountSeasonHandle, amountSeasonChange } from './expense-seasons.js';
-import { categoryFactCell, expenseFactActions, expenseFactRows, expenseTrackingPanel, trackedFacts } from './expense-tracking.js';
+import { categoryFactCell, expenseFactRows, trackedFacts } from './expense-facts.js';
 
 const activeCategories = ctx => ctx.state.family.categories.filter(c => !c.archived);
 const yearMonth = ctx => `${ctx.year}-${ctx.today.slice(5,7)}`;
@@ -141,12 +141,11 @@ export function familyFacts(ctx) {
   const f=ctx.state.family,month=monthOf(ctx),b=familyBudget(f,month),money=v=>esc(ctx.fmt.money(v)),plans=new Map();
   for(const r of f.budget?.rows??[])if(r.pay_date.startsWith(month))for(const a of r.allocations)plans.set(a.category_id,(plans.get(a.category_id)||0)+Number(a.amount));
   for(const t of b.targets??[])plans.set(t.category_id,Math.max(plans.get(t.category_id)||0,Number(t.target)));
-  const journal = ctx.tracking?.enabled;
   const canOverride = Array.isArray(ctx.tracking?.fact_overrides);
   const canOverrideItems = ctx.tracking?.fact_items_supported;
   const {totals:projected,details} = expenseFactRows(ctx,f.expense_facts,true);
   const fact=(id,rows=projected)=>rows.find(r=>r.category_id===id&&r.month===month)?.amount;
-  const actual=journal || canOverride ? projected.filter(r=>r.month===month).reduce((sum,r)=>sum+Number(r.amount),0) : b.actual;
+  const actual=canOverride ? projected.filter(r=>r.month===month).reduce((sum,r)=>sum+Number(r.amount),0) : b.actual;
   const monthTabs=`<div class="month-tabs">${Array.from({length:12},(_,i)=>`${ctx.year}-${String(i+1).padStart(2,'0')}`).map(m=>`<button class="${m===month?'active':''}" data-family-budget-action="fact-month" data-id="${m}">${esc(ctx.fmt.month(m,{withYear:false}))}</button>`).join('')}</div>`;
   const visible=new Set(f.categories.filter(c=>plans.has(c.id)||fact(c.id)!=null||fact(c.id,details)!=null).map(c=>c.id));
   for(const c of f.categories)if(visible.has(c.id)&&c.parent_id)visible.add(c.parent_id);
@@ -156,7 +155,7 @@ export function familyFacts(ctx) {
     const value=fact(c.id,parent||direct?details:projected);
     const cell=canOverrideItems&&parent ? categoryFactCell(ctx,month,parent,value??0,c)
       : canOverride&&!parent&&!direct ? categoryFactCell(ctx,month,c,value??0)
-      : journal ? money(value??0) : control(c,'fact',value,{disabled:!ctx.canEdit,label:`Факт за ${month}`});
+      : control(c,'fact',value,{disabled:!ctx.canEdit,label:`Факт за ${month}`});
     return `<tr${parent||direct?' class="fact-item"':''}><td>${esc(direct?'Без подкатегории':c.title)}</td><td class="num muted">${money(plans.get(c.id)||0)}</td>
       <td class="num">${cell}</td><td class="num">${value==null?'':money(Number(value)-(plans.get(c.id)||0))}</td></tr>`;
   };
@@ -170,7 +169,7 @@ export function familyFacts(ctx) {
       rows.push(...items.map(i=>leaf(i,c)));
     }
   }
-  return `${monthTabs}${expenseTrackingPanel(ctx,month)}${card({title:`Факт за ${ctx.fmt.month(month)}`,actions:expenseFactActions(ctx),body:table({head:['Категория / подкатегория','План','Факт','Отклонение'],rows:rows.length?rows:['<tr><td colspan="4" class="muted">Категорий нет.</td></tr>'],
+  return `${monthTabs}${card({title:`Факт за ${ctx.fmt.month(month)}`,body:table({head:['Категория / подкатегория','План','Факт','Отклонение'],rows:rows.length?rows:['<tr><td colspan="4" class="muted">Категорий нет.</td></tr>'],
     foot:`<tr><td><b>Итого</b></td><td class="num">${money(b.planned)}</td><td class="num">${money(actual)}</td><td class="num">${money(actual-b.planned)}</td></tr>`})})}`;
 }
 

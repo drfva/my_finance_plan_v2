@@ -1,5 +1,4 @@
 import { esc, card, section, table, field, pill } from './dom.js';
-import { expenseTrackingSettings } from './expense-tracking.js';
 import { validateFamilyRule, familyToday } from '../engine/family.js';
 import { planSwitch, securityCard, handle as handleSettings } from './settings.js';
 import { uid } from './edit.js';
@@ -131,7 +130,6 @@ function settings(ctx) {
         ${m.is_self&&m.active?ownMember(ctx,m):memberTag(m)}<span class="small-note">${m.role==='owner'?'владелец':'участник'}</span>
         ${self?.role==='owner'&&m.active&&!m.is_self?action('remove','Исключить',m.id,'ghost small'):''}</div>`).join('')}</div>
       ${invitations}<p class="small-note">После ухода будущие взносы и добор недостачи прекращаются. Совершённые поступления и история сохраняются.</p>`})}
-    ${expenseTrackingSettings(ctx)}
     ${securityCard(ctx)}`;
 }
 

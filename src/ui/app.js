@@ -11,7 +11,7 @@ import { attachEditing } from './edit.js';
 import { freezePeriods, snapshotGoalCompletion } from '../engine/allocation.js';
 import { classifyIncomePeriods } from '../engine/income.js';
 import { createPlanCache } from './plan-cache.js';
-import { attachExpenseTracking, createExpenseTracking, syncExpenseTrackingDialog } from './expense-tracking.js';
+import { attachExpenseFacts, createExpenseFacts } from './expense-facts.js';
 import { createFxUpdater } from '../core/fx-rates.js';
 import { createSecurity } from '../core/security.js';
 import { tourNeeded, tourPanel, tourHandle } from './tour.js';
@@ -101,7 +101,7 @@ export function createApp({ store, env = 'prod', client = null, onSignOut }) {
   let pendingServerRender = false;
   let lateCache;
   const plan = createPlanCache();
-  const trackingApi = createExpenseTracking(client);
+  const expenseFactsApi = createExpenseFacts(client);
   const fxUpdater = createFxUpdater(store);
   const changeToast=createChangeToast({onChange:entry=>{
     const host=byId('change-toast-host');
@@ -113,7 +113,7 @@ export function createApp({ store, env = 'prod', client = null, onSignOut }) {
     const state = store.state;
     const c = store.config();
     const { fmt: f, income, sim, today } = plan(state, c);
-    const tracking = trackingApi.get(state.account?.id);
+    const tracking = expenseFactsApi.get(state.account?.id);
     const list = planYears(state, today);
     const currentTab = availableTabs({ state }).find(t => t.code === (ui.tab ?? c.get('start_tab')));
     const reportYears = ['facts', 'dashboard'].includes(currentTab?.code)
@@ -315,7 +315,6 @@ export function createApp({ store, env = 'prod', client = null, onSignOut }) {
     adaptTables(byId('root'));
     syncMobileNavigation(byId('root'),ui);
     syncGoalDialog(byId('root'),ctx);
-    syncExpenseTrackingDialog(byId('root'), ui);
     syncGoalTimelines(byId('root'),ui);
     const deletion=byId('root').querySelector('.account-delete-dialog');
     (deletion?.querySelector('[data-account-delete-word]')??deletion?.querySelector('select:not(:disabled)')??deletion?.querySelector('button:not(:disabled)'))?.focus({preventScroll:true});
@@ -341,19 +340,18 @@ export function createApp({ store, env = 'prod', client = null, onSignOut }) {
 
   function start() {
     const root = byId('root');
-    const editingTracking = () => ui.trackingForm || ui.trackingJournal || ui.trackingIncomeSaving || ui.trackingFactsSaving
-      || document.activeElement?.closest('[data-tracking-form],[data-fact-editor]');
-    let trackingRenderPending = false;
-    const loadTracking = () => trackingApi.load(store.state.account?.id).then(changed => {
-      trackingRenderPending ||= changed;
-      if (trackingRenderPending && !editingTracking()) { trackingRenderPending = false; render(); }
-    }).catch(error => console.error('Не удалось загрузить учет расходов', error));
-    const refreshTracking = () => {
-      const tracking = trackingApi.get(store.state.account?.id);
-      if ((tracking?.fact_overrides || tracking?.settings?.income_tracking_from && store.state.account.plan_kind === 'personal')
-        && !editingTracking() && !document.activeElement?.matches('input,select,textarea')) void loadTracking();
+    const editingFacts = () => ui.trackingFactsSaving || document.activeElement?.matches('[data-fact-editor]');
+    let factsRenderPending = false;
+    const loadExpenseFacts = () => expenseFactsApi.load(store.state.account?.id).then(changed => {
+      factsRenderPending ||= changed;
+      if (factsRenderPending && !editingFacts()) { factsRenderPending = false; render(); }
+    }).catch(error => console.error('Не удалось загрузить месячный факт', error));
+    const refreshExpenseFacts = () => {
+      const tracking = expenseFactsApi.get(store.state.account?.id);
+      if (tracking?.fact_overrides
+        && !editingFacts() && !document.activeElement?.matches('input,select,textarea')) void loadExpenseFacts();
     };
-    attachExpenseTracking(root, context, render, trackingApi, () => render({synchronizePlan:false}));
+    attachExpenseFacts(root, context, render, expenseFactsApi, () => render({synchronizePlan:false}));
     attachEditing(root, store, context, e => notice('danger', e.message));
     attachSettings(root, store, context, render);
     attachMobileNavigation(root,ui,render);
@@ -387,7 +385,6 @@ export function createApp({ store, env = 'prod', client = null, onSignOut }) {
       const tab = ev.target.closest('[data-tab]');
       if (tab) {
         const next = tab.dataset.tab === 'goals' ? ui.goalsTab : tab.dataset.tab;
-        if (next !== ui.tab) ui.trackingForm = null;
         ui.tab = next;
         ui.open.clear();
         render();
@@ -400,9 +397,8 @@ export function createApp({ store, env = 'prod', client = null, onSignOut }) {
       const toggle = ev.target.closest('[data-toggle]');
       if (toggle) {
         const key = toggle.dataset.toggle;
-        const keepToggleFocus = toggle.matches('.category-head, [data-goal-history], [data-toggle="set:accounts"]') && document.activeElement === toggle;
+        const keepToggleFocus = toggle.matches('.category-head, [data-goal-history]') && document.activeElement === toggle;
         const revealPast = key === 'past' && !ui.open.has(key);
-        if (key === 'set:accounts' && ui.open.has(key)) ui.trackingForm = null;
         if (ui.open.has(key)) ui.open.delete(key); else ui.open.add(key);
         render();
         if (keepToggleFocus) [...root.querySelectorAll('[data-toggle]')]
@@ -437,23 +433,20 @@ export function createApp({ store, env = 'prod', client = null, onSignOut }) {
       if (ev.type === 'loaded') {
         lastSync = ''; ui.tab = null; ui.year = null; ui.goal = null; ui.goalsTab='goals'; ui.historyYear=null; ui.open.clear();
         changeToast.dismiss();ui.goalModal=null;ui.goalViews={};ui.lastGoalTransaction=null;ui.goalTimelineScroll={};
-        ui.trackingForm = null;
-        ui.trackingFilters = null;
-        ui.trackingJournal = false;
         ui.scrollTarget = null;
         ui.draft = { familyInvite: ui.draft.familyInvite };
         const address = new URL(location.href); address.searchParams.set('plan',store.state.account.id);
-        window.history.replaceState(null,'',address); render(); void loadTracking(); return;
+        window.history.replaceState(null,'',address); render(); void loadExpenseFacts(); return;
       }
       if (ev.type === 'change') {
-        if (editingTracking()) return;
+        if (editingFacts()) return;
         const focused = document.activeElement;
         if (ev.fromServer && root.contains(focused) && focused.matches('input,select,textarea')) pendingServerRender = true;
         else render();
       }
       else if(ev.type==='history'){
         if(ev.entry)changeToast.show(ev.entry);
-        if (!editingTracking()) render();
+        if (!editingFacts()) render();
       }
       else if (ev.type === 'status') renderStatus(ev.status);
       else if (ev.type === 'conflict') {
@@ -469,7 +462,7 @@ export function createApp({ store, env = 'prod', client = null, onSignOut }) {
       if (!pendingServerRender) return;
       queueMicrotask(() => {
         const focused = document.activeElement;
-        if (!editingTracking() && pendingServerRender && !(root.contains(focused) && focused.matches('input,select,textarea'))) render();
+        if (!editingFacts() && pendingServerRender && !(root.contains(focused) && focused.matches('input,select,textarea'))) render();
       });
     });
 
@@ -481,17 +474,17 @@ export function createApp({ store, env = 'prod', client = null, onSignOut }) {
     });
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'hidden') store.flush();
-      else if (!editingTracking()) { render(); refreshTracking(); }
+      else if (!editingFacts()) { render(); refreshExpenseFacts(); }
     });
     window.addEventListener('focus', () => {
-      if (!editingTracking()) render();
+      if (!editingFacts()) render();
     });
     window.setInterval(() => {
-      if (document.visibilityState === 'visible') refreshTracking();
+      if (document.visibilityState === 'visible') refreshExpenseFacts();
     },60000);
 
     render();
-    void loadTracking();
+    void loadExpenseFacts();
   }
 
   return { start, render, notice };

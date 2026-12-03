@@ -1,5 +1,5 @@
 @import url('./mobile.css');
-@import url('./expense-tracking.css');
+@import url('./expense-facts.css');
 /* Общая палитра: «Ледяной синий» для светлой темы, ниже — тёмная тема. */
 :root{
   --bg:#F1F5FB; --surface:#FFFFFF; --surface-2:#E8EEF8; --surface-3:#E2EAF5; --ink:#172B4D; --muted:#556A86;
