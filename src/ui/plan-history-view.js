@@ -4,8 +4,18 @@ import {comparisonHtml} from './plan-changes.js';
 
 const value=x=>x===null||x===undefined?'нет':typeof x==='object'?JSON.stringify(x):String(x);
 
+function historyDetails(ctx, entry) {
+  const open = ctx.ui.open.has(`history:${entry.id}`);
+  const summary = `<summary data-history-details="${esc(entry.id)}">Что изменилось и как повлияло на прогноз</summary>`;
+  if (!open) return `<details>${summary}</details>`;
+  const rows = changeDetails(entry).map(c =>
+    `<li>${esc(c.title)}: ${esc(value(c.before))} → ${esc(value(c.after))}</li>`).join('');
+  return `<details open>${summary}<ul>${rows}</ul>${comparisonHtml(ctx,entry.comparison)}</details>`;
+}
+
 export function renderHistory(ctx,{embedded=false}={}){
-  const entries=ctx.store.history?.()??[],latest=entries[0];
+  // Промежуточная перерисовка не должна дробить связанные изменения.
+  const entries=ctx.store.history?.({includePending:false})??[],latest=entries[0];
   const years=[...new Set([...(ctx.years??[ctx.year]),...entries.flatMap(e=>[
     ...Object.keys(e.comparison?.before.years??{}),...Object.keys(e.comparison?.after.years??{})])].map(Number))].filter(Number.isFinite).sort((a,b)=>a-b);
   const year=years.includes(ctx.ui.historyYear)?ctx.ui.historyYear:years.includes(ctx.year)?ctx.year:years.at(-1);
@@ -16,9 +26,7 @@ export function renderHistory(ctx,{embedded=false}={}){
     ${ctx.store.historyPersistent===false?'<p class="info-box">Хранилище браузера недоступно или заполнено. Новые записи истории доступны только до закрытия страницы.</p>':''}
     ${entries.length?entries.map(e=>`<article class="history-entry"><div class="row between wrap"><div><b>${esc(e.label)}</b><p class="small-note">${esc(new Date(e.at).toLocaleString('ru-RU'))}</p></div>
       ${ctx.canEdit?`<button class="ghost small" data-history-undo="${esc(e.id)}"${latest?.id!==e.id||ctx.store.historyBusy?' disabled':''}>Отменить действие</button>`:''}</div>
-      <details${ctx.ui.open.has(`history:${e.id}`)?' open':''}><summary data-history-details="${esc(e.id)}">Что изменилось и как повлияло на прогноз</summary>
-      <ul>${changeDetails(e).map(c=>`<li>${esc(c.title)}: ${esc(value(c.before))} → ${esc(value(c.after))}</li>`).join('')}</ul>
-      ${comparisonHtml(viewCtx,e.comparison)}</details></article>`).join(''):'<p class="small-note">История пока пуста. Изменения начнут появляться после правок личного плана.</p>'}`;
+      ${historyDetails(viewCtx,e)}</article>`).join(''):'<p class="small-note">История пока пуста. Изменения начнут появляться после правок личного плана.</p>'}`;
   return embedded?body:card({title:'История изменений',body});
 }
 

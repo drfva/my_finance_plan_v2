@@ -8,6 +8,7 @@
 import { esc, card, table, pill } from './dom.js';
 import { goalBalanceAt, goalProgressAt, forecastBeyondPlan } from '../engine/allocation.js';
 import { goalTotal } from '../engine/savings.js';
+import { savingsMovementsByYear } from '../engine/savings-report.js';
 import { giftPlanTable } from './gifts.js';
 import { renderIncomeReport } from './income-report.js';
 import { buildIncomeReport } from '../engine/income-report.js';
@@ -17,6 +18,14 @@ import { expenseFactRows } from './expense-facts.js';
 export const code = 'dashboard';
 export const title = () => 'Обзор';
 export const hasYears = true;
+
+// Пополнение может быть в году, в котором ещё нет выплат.
+export function yearOptions({ state, years }) {
+  const extra = (state.savings?.goal_transactions ?? [])
+    .filter(t => t.date && ['deposit', 'transfer_in', 'transfer_out'].includes(t.kind))
+    .map(t => Number(t.date.slice(0, 4))).filter(Number.isFinite);
+  return [...new Set([...years, ...extra])].sort((a, b) => a - b);
+}
 
 const VIEWS = ['income', 'expenses', 'saved'];
 const sumOf = obj => Object.values(obj ?? {}).reduce((s, x) => s + x, 0);
@@ -211,10 +220,9 @@ function yearGoalCard(ctx, g, allocated, { withStages, extra = '' }) {
   </div>`;
 }
 
-function savedView(ctx) {
+function savedView(ctx, rows, movements) {
   const { state, sim, year } = ctx;
-  const rows = sim.rows.filter(r => Number(r.period.year) === year);
-  const allocated = new Map();
+  const allocated = new Map(movements?.byGoal);
   for (const r of rows) for (const [id, v] of Object.entries(r.goalAllocations ?? r.allocations ?? {})) allocated.set(id, (allocated.get(id) ?? 0) + v);
 
   const all = (state.savings?.goals ?? []).slice().sort((a, b) => (a.priority ?? 0) - (b.priority ?? 0));
@@ -230,7 +238,7 @@ function savedView(ctx) {
       // У старой закрытой цели без дат невозможно восстановить год закрытия.
       return !Number.isFinite(lastYear) || year <= lastYear;
     }
-    if (g.kind_code === 'reserve' || (allocated.get(g.id) ?? 0) > 0.5) return true;
+    if (g.kind_code === 'reserve' || allocated.has(g.id)) return true;
     if (list.some((m, i) => !dates[i])) return true;
     const planStartYear = sim.rows.length ? Number(sim.rows[0].period.pay_date.slice(0, 4)) : year;
     return year <= Math.max(planStartYear, ...endYears);
@@ -263,7 +271,8 @@ export function render(ctx) {
   const incomeReport = buildIncomeReport({ state, income: ctx.income ?? sim.income, year });
   const income = incomeReport.totals.automatic.net + incomeReport.totals.oneOff.net;
   const expenses = sum(r => r.categoriesTotal + r.installmentsTotal + sumOf(r.debtPayments) + (r.familyContribution?.amount ?? 0));
-  const saved = sum(r => sumOf(r.allocations));
+  const movements = savingsMovementsByYear(state, sim, ctx.today).get(year);
+  const saved = sum(r => sumOf(r.allocations)) + (movements?.deposits ?? 0);
   const free = sum(r => Math.max(0, r.unallocated));
   const deficit = rows.filter(r => r.unallocated < -0.5).length;
 
@@ -283,7 +292,7 @@ export function render(ctx) {
 
   const body = view === 'income' ? renderIncomeReport(ctx, incomeReport)
     : view === 'expenses' ? expensesView(ctx, rows)
-    : savedView(ctx);
+    : savedView(ctx, rows, movements);
 
   return `
     <div class="row between wrap" style="gap:10px;align-items:baseline;">
@@ -296,6 +305,7 @@ export function render(ctx) {
       ${tile('saved', 'Отложено в цели', fmt.money(saved))}
       ${tile(null, 'Свободный остаток', fmt.money(free))}
     </div>
+    ${movements?.missingRates.size ? `<p class="small-note">В «Отложено в цели» не включены пополнения без курса (${esc([...movements.missingRates].join(', '))}). В самих целях они учтены.</p>` : ''}
     ${body}
     ${checks.length ? card({
       title: 'Процентные категории: недобор за месяц',

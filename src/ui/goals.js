@@ -2,7 +2,7 @@
 
 import { esc, input, select, checkbox, addButton, delButton, button, pill, field } from './dom.js';
 import { uid } from './edit.js';
-import { goalBalanceAt, proposeRedistribution, forecastBeyondPlan, snapshotGoalCompletion } from '../engine/allocation.js';
+import { goalBalanceAt, goalPhaseAt, proposeRedistribution, forecastBeyondPlan, snapshotGoalCompletion } from '../engine/allocation.js';
 import { cycleDates, normalizeGoalPriorities } from '../engine/savings.js';
 import {renderGoalCard} from './goal-card.js';
 import {handleGoalCardAction} from './goal-operations.js';
@@ -73,10 +73,9 @@ function cyclesBlock(ctx, goal) {
 }
 
 /* Успеваем ли к сроку этапа: подпись и цвет для метки */
-export function milestoneStatus(ctx, goal, m) {
+export function milestoneStatus(ctx, goal, m, index) {
   const { fmt, sim } = ctx;
-  const list = sim.milestonesOf(goal);
-  const i = list.findIndex(x => x.id === m.id);
+  const i = index ?? sim.milestonesOf(goal).findIndex(x => x.id === m.id);
   const done = (sim.milestoneDates[goal.id] ?? [])[i];
   if (done) {
     if (goal.completed && goal.completion_snapshot) {
@@ -108,14 +107,20 @@ export function milestoneStatus(ctx, goal, m) {
 
 /* В шапке — ближайшая будущая дата срока или прогноза, включая сегодня.
    Предупреждение проверяет все этапы, даже когда их список свёрнут. */
-export function goalSummary(ctx, goal) {
-  const stages = ctx.sim.milestonesOf(goal).map(m => ({ m, status: milestoneStatus(ctx, goal, m) }));
-  const upcoming = stages.map(x => {
+export function goalSummary(ctx, goal, list = ctx.sim.milestonesOf(goal)) {
+  const phase = goalPhaseAt(ctx.sim, goal, ctx.today);
+  const stages = list.map((m, index) => ({ m, index, status: milestoneStatus(ctx, goal, m, index) }));
+  // Прогноз может учитывать будущую трату. Выполнение проверяем на сегодня.
+  const pending = stages.filter(({ m, index }) => index >= phase.idx
+    && (phase.paid?.[index] ?? 0) - (phase.purchaseDebt?.[index] ?? 0) < m.target);
+  const upcoming = pending.map(x => {
     const dates = [x.m.deadline, x.status.done].filter(d => d && d !== 'pre' && d >= ctx.today);
     return { ...x, date: dates.sort()[0] };
   }).filter(x => x.date).sort((a, b) => a.date.localeCompare(b.date));
   return {
     next: upcoming[0] ?? null,
+    current: upcoming[0] ?? pending[0] ?? null,
+    stages,
     late: !goal.completed && !goal.archived && stages.some(x => x.status.cls === 'warn'),
   };
 }
@@ -202,7 +207,13 @@ export function handle(ev, ctx) {
 
   // «История баланса» — отдельная вкладка с движениями по этой копилке
   const led = ev.target.closest('[data-ledger-open]');
-  if (led) { ui.goal = led.dataset.ledgerOpen; ui.tab = 'ledger'; ui.open.clear(); return true; }
+  if (led) {
+    ui.goal = led.dataset.ledgerOpen;
+    ui.tab = 'ledger';
+    ui.open.clear();
+    ui.scrollTarget = { section: 'ledger' };
+    return true;
+  }
 
   const move = ev.target.closest('[data-goal-move]');
   if (move) {

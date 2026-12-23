@@ -11,6 +11,21 @@ const KEYS={plan_years:['year'],payout_slots:['year','sort_order'],tax_brackets:
   expense_facts:['ym','category_id','item_key'],credit_payment_overrides:['period_id','card_id'],installment_period_overrides:['period_id','installment_id'],
   savings_period_overrides:['period_id','goal_id'],gift_event_amounts:['event_id','year'],goal_cycle_skips:['cycle_id','occurrence_key']};
 const keyOf=(table,row)=>Object.fromEntries((KEYS[table]??['id']).map(k=>[k,row[k]??'']));
+// Записи могут быть перемешаны после сохранения. Один проход по каждому
+// набору вместо поиска пары по всему массиву для каждой строки.
+function pairedRows(table, before, after) {
+  const pairs = new Map();
+  function index(rows, side) {
+    for (const row of rows) {
+      const key = keyOf(table, row), id = JSON.stringify(key);
+      if (!pairs.has(id)) pairs.set(id, {key});
+      pairs.get(id)[side] ??= row;
+    }
+  }
+  index(before, 'left');
+  index(after, 'right');
+  return pairs.values();
+}
 const match=(row,key)=>Object.entries(key).every(([k,v])=>(row[k]??'')===v);
 const subset=(row,values)=>row&&Object.keys(values).every(k=>equal(row[k],values[k]));
 const LABELS={expense_categories:'Категории',expense_items:'Статьи расходов',periods:'Выплаты',salary_rates:'Оклад',
@@ -25,9 +40,8 @@ export function changesBetween(before,after){
     if(table==='fx_rates')continue;
     const a=before[domain]?.[table],b=after[domain]?.[table];
     if(Array.isArray(a)||Array.isArray(b)){
-      const old=a??[],next=b??[],keys=new Map([...old,...next].map(row=>{const key=keyOf(table,row);return[JSON.stringify(key),key];}));
-      for(const key of keys.values()){
-        const l=old.find(r=>match(r,key)),r=next.find(r=>match(r,key));
+      if (a === b || JSON.stringify(a) === JSON.stringify(b)) continue;
+      for(const {key, left:l, right:r} of pairedRows(table,a??[],b??[])){
         if(!l||!r){changes.push({domain,table,key,before:l?copy(l):null,after:r?copy(r):null,whole:true});continue;}
         const fields=[...new Set([...Object.keys(l),...Object.keys(r)])].filter(k=>!equal(l[k],r[k])&&k!=='account_id');
         if(fields.length)changes.push({domain,table,key,before:Object.fromEntries(fields.filter(k=>Object.hasOwn(l,k)).map(k=>[k,copy(l[k])])),

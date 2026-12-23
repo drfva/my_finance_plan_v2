@@ -28,8 +28,8 @@
 
 import { createConfig } from './config.js';
 import { changesBetween, changeLabel, reverseChanges, localPlanData, copy } from './plan-history.js';
-import { comparePlans } from '../engine/plan-compare.js';
-import { todayISO } from './format.js';
+import { createPlanCache } from './plan-cache.js';
+import { summarizePlan, historyComparison } from '../engine/plan-compare.js';
 
 export const DOMAINS = ['settings', 'income', 'expenses', 'debts', 'savings', 'gifts', 'facts'];
 
@@ -55,7 +55,8 @@ function isConflict(error, status) {
   return status === 409 || error?.code === 'PT409';
 }
 
-export function createStore({ client, debounceMs = 500, setTimer = setTimeout, clearTimer = clearTimeout, historyStorage } = {}) {
+export function createStore({ client, debounceMs = 500, setTimer = setTimeout, clearTimer = clearTimeout,
+  historyStorage, calculatePlan = createPlanCache() } = {}) {
   if (!client?.rpc) throw new Error('createStore: нужен клиент Supabase');
 
   let state = null;
@@ -78,23 +79,47 @@ export function createStore({ client, debounceMs = 500, setTimer = setTimeout, c
   let accountRequest = 0;
   let historyEntries=[], historyKey='', historyMuted=0, pendingHistory=null, undoRunning=false, undoConflict=false, historyPersistent=true;
 
+  function currentConfig() {
+    requireState();
+    return config ?? (config = createConfig(state));
+  }
+
+  function plan() {
+    return calculatePlan(state, currentConfig());
+  }
+
+  // Снимаем показатели до первой правки, пока исходные строки ещё не изменены.
+  // Итог предыдущей правки обычно становится началом следующей.
+  const summaries = new WeakMap();
+  function forecastSnapshot() {
+    try {
+      const result = plan();
+      if (!summaries.has(result)) summaries.set(result, summarizePlan(result));
+      return summaries.get(result);
+    } catch {
+      return null; // неполный прогноз не мешает отмене действия
+    }
+  }
+
   function persistHistory(){historyPersistent=localPlanData(state,'history',historyStorage).write(historyEntries);}
   function finishHistory(){
     const pending=pendingHistory;pendingHistory=null;
     if(!pending||pending.account!==state?.account?.id)return;
     const changes=changesBetween(pending.before,state);
     if(!changes.length)return;
-    let comparison=null;
-    try{comparison=comparePlans(pending.before,state,todayISO());}catch{/* история доступна даже при неполном плане */}
+    const comparison = historyComparison(pending.forecast, forecastSnapshot());
     historyEntries.unshift({id:globalThis.crypto.randomUUID(),at:new Date().toISOString(),label:changeLabel(changes),changes,comparison});
     historyEntries=historyEntries.slice(0,50);persistHistory();emit('history',{entry:historyEntries[0]});
   }
   function beginHistory(){
     if(historyMuted||pendingHistory||!state?.account?.can_edit||state.account.plan_kind==='family')return;
-    pendingHistory={before:copy(state),account:state.account.id};queueMicrotask(finishHistory);
+    pendingHistory={before:copy(state),account:state.account.id,forecast:forecastSnapshot()};queueMicrotask(finishHistory);
   }
   function withoutHistory(fn){historyMuted++;try{return fn();}finally{historyMuted--;}}
-  function history(){finishHistory();return copy(historyEntries);}
+  function history({includePending=true}={}){
+    if (includePending) finishHistory();
+    return copy(historyEntries);
+  }
   async function undoHistory(id){
     if(undoRunning)throw new Error('Дождитесь завершения отмены');
     finishHistory();
@@ -656,10 +681,7 @@ export function createStore({ client, debounceMs = 500, setTimer = setTimeout, c
     get historyPersistent(){return historyPersistent;},
     history,undoHistory,withoutHistory,
     lastHistory(){return historyEntries[0]??null;},
-    config() {
-      requireState();
-      return config ?? (config = createConfig(state));
-    },
+    config: currentConfig, plan,
     status,
     load, reload, switchAccount, update, setSetting, setAccountTitle, setCurrentFx,
     save, flush, hasPending, subscribe, beginEditing, endEditing, familyCommand, refreshFamilyForecast, familyHistory,

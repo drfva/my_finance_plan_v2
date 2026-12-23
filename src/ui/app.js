@@ -10,7 +10,6 @@ import { esc, byId } from './dom.js';
 import { attachEditing } from './edit.js';
 import { freezePeriods, snapshotGoalCompletion } from '../engine/allocation.js';
 import { classifyIncomePeriods } from '../engine/income.js';
-import { createPlanCache } from './plan-cache.js';
 import { attachExpenseFacts, createExpenseFacts } from './expense-facts.js';
 import { createFxUpdater } from '../core/fx-rates.js';
 import { createSecurity } from '../core/security.js';
@@ -98,9 +97,9 @@ export function createApp({ store, env = 'prod', client = null, onSignOut }) {
   let lastSync = '';
   let syncingSick = false;
   let rendered = 0;
+  let activeAction = null;
   let pendingServerRender = false;
   let lateCache;
-  const plan = createPlanCache();
   const expenseFactsApi = createExpenseFacts(client);
   const fxUpdater = createFxUpdater(store);
   const changeToast=createChangeToast({onChange:entry=>{
@@ -112,7 +111,7 @@ export function createApp({ store, env = 'prod', client = null, onSignOut }) {
   function context() {
     const state = store.state;
     const c = store.config();
-    const { fmt: f, income, sim, today } = plan(state, c);
+    const { fmt: f, income, sim, today } = store.plan();
     const tracking = expenseFactsApi.get(state.account?.id);
     const list = planYears(state, today);
     const currentTab = availableTabs({ state }).find(t => t.code === (ui.tab ?? c.get('start_tab')));
@@ -421,7 +420,14 @@ export function createApp({ store, env = 'prod', client = null, onSignOut }) {
       if (!active?.handle) return;
       try {
         const before = rendered;
-        if (active.handle(ev, context()) && rendered === before) render();
+        // Одна кнопка может изменить несколько таблиц и закрыть окно.
+        // Обновляем экран один раз, когда обработчик закончил все эти шаги.
+        const action = { changed:false };
+        activeAction = action;
+        let handled;
+        try { handled = active.handle(ev, context()); }
+        finally { activeAction = null; }
+        if (action.changed || (handled && rendered === before)) render();
       } catch (e) {
         console.error(e);
         notice('danger', e.message);
@@ -440,12 +446,17 @@ export function createApp({ store, env = 'prod', client = null, onSignOut }) {
       }
       if (ev.type === 'change') {
         if (editingFacts()) return;
+        if (activeAction) { activeAction.changed = true; return; }
         const focused = document.activeElement;
         if (ev.fromServer && root.contains(focused) && focused.matches('input,select,textarea')) pendingServerRender = true;
         else render();
       }
       else if(ev.type==='history'){
-        if(ev.entry)changeToast.show(ev.entry);
+        if(ev.entry){
+          // Правка уже обновила экран. Уведомление имеет собственный контейнер.
+          changeToast.show(ev.entry);
+          if(ui.tab!=='settings'||!ui.open.has('set:plan-history'))return;
+        }
         if (!editingFacts()) render();
       }
       else if (ev.type === 'status') renderStatus(ev.status);

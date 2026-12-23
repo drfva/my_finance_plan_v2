@@ -1,8 +1,8 @@
 import { computeIncome } from '../engine/income.js';
 import { simulate } from '../engine/allocation.js';
 
-/* Store заменяет config при изменении данных и при загрузке ответа сервера.
-   Открытие меню, фокус и черновики не требуют нового расчёта всего плана. */
+/* Один расчёт для экрана и истории. Store заменяет config при изменении
+   данных и при загрузке ответа сервера. */
 export function createPlanCache({ incomeOf = computeIncome, simulatePlan = simulate } = {}) {
   let cached;
   return (state, cfg) => {

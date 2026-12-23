@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createPlanCache } from '../src/ui/plan-cache.js';
+import { createPlanCache } from '../src/core/plan-cache.js';
 import { createStore, DOMAINS } from '../src/core/store.js';
 import { computeIncome } from '../src/engine/income.js';
 import { simulate } from '../src/engine/allocation.js';

@@ -4,6 +4,9 @@ import fs from 'node:fs';
 import { changesBetween,reverseChanges,localPlanData } from '../src/core/plan-history.js';
 import { comparePlans,forecastChanges } from '../src/engine/plan-compare.js';
 import {createChangeToast,renderChangeToast} from '../src/ui/plan-changes.js';
+import {renderHistory} from '../src/ui/plan-history-view.js';
+import {createPlanCache} from '../src/core/plan-cache.js';
+import {simulate} from '../src/engine/allocation.js';
 import {createConfig} from '../src/core/config.js';
 import { createStore } from '../src/core/store.js';
 
@@ -25,6 +28,59 @@ test('объяснение правки: +500 расходов в месяц у�
   assert.equal(changes.find(c=>c.title==='Расходы и обязательные платежи').delta,1000);
   assert.equal(changes.find(c=>c.title==='В подушки').delta,-1000);
   assert.ok(!changes.some(c=>c.kind==='date'&&c.title==='Поездка'));
+});
+
+test('история использует готовый прогноз, включая дату этапа, и не разбивает правку при отрисовке настроек',async()=>{
+  const original=source(),local=storage();
+  let simulations=0;
+  const store=createStore({client:{rpc:async()=>({data:structuredClone(original)})},
+    historyStorage:local,setTimer:()=>1,clearTimer(){},
+    calculatePlan:createPlanCache({simulatePlan(...args){simulations++;return simulate(...args);}})});
+  await store.load();
+  const {today,fmt}=store.plan();
+  const ctx={year:2027,ui:{open:new Set()},store,fmt,canEdit:true};
+  const intermediate=[];
+  store.subscribe(({type})=>{
+    if(type==='change'){
+      store.plan();
+      intermediate.push(renderHistory(ctx));
+    }
+  });
+  store.update('expenses',d=>{d.expense_categories[0].monthly_amount=1200;});
+  store.update('savings',d=>{d.goals[0].target_amount=50000;});
+  await Promise.resolve();
+  assert.equal(simulations,3,'начальный экран и две последовательные отрисовки');
+  assert.equal(intermediate.length,2);
+  for(const html of intermediate)assert.match(html,/История пока пуста/);
+  const entries=localPlanData(original,'history',local).read();
+  assert.equal(entries.length,1);
+  const [entry]=entries;
+  assert.equal(entry.changes.length,2);
+  const expected=forecastChanges(comparePlans(original,store.state,today),2027);
+  assert.ok(expected.some(c=>c.kind==='date'));
+  assert.ok(expected.some(c=>c.kind==='money'));
+  assert.deepEqual(forecastChanges(entry.comparison,2027),expected);
+  assert.equal(entry.comparison.before.goals,undefined);
+  assert.doesNotMatch(renderHistory(ctx),/Сколько накопить|Расходы и обязательные платежи/);
+  ctx.ui.open.add(`history:${entry.id}`);
+  assert.match(renderHistory(ctx),/Сколько накопить/);
+  assert.match(renderHistory(ctx),/Расходы и обязательные платежи/);
+  assert.equal(simulations,3);
+});
+
+test('история сопоставляет составные ключи, даже если строки поменялись местами',()=>{
+  const before=source();
+  before.facts.expense_facts=Array.from({length:1500},(_,i)=>({
+    ym:'2027-01',category_id:'life',item_key:String(i),amount:i
+  }));
+  const after=structuredClone(before);
+  after.facts.expense_facts.reverse();
+  after.facts.expense_facts[101].amount=42;
+  const changes=changesBetween(before,after);
+  assert.equal(changes.length,1);
+  assert.deepEqual(changes[0].key,{ym:'2027-01',category_id:'life',item_key:'1398'});
+  const reversed=reverseChanges(after,{changes});
+  assert.equal(reversed.state.facts.expense_facts[101].amount,1398);
 });
 
 test('отмена: восстановление связанных удалений и защита изменённых полей',()=>{
