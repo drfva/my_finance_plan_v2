@@ -87,14 +87,15 @@ test('таблица доходов: порядок столбцов, подск
   assert.deepEqual([...header.matchAll(/<th[^>]*>(.*?)<\/th>/g)].map(m => m[1]),
     ['Месяц', 'Первая часть', 'Остаток оклада', 'Всего', 'Разовые выплаты', 'Общий доход']);
   assert.match(html, /popovertarget="income-info-2026-2026-01-automatic"/);
-  assert.match(html, /popovertarget="income-info-2026-2026-01-oneOff-1"/);
-  assert.doesNotMatch(html, /popovertarget="income-info-2026-2026-02-oneOff-/);
+  assert.match(html, /popovertarget="income-info-2026-2026-01-oneOff"/);
+  assert.match(html, /popovertarget="income-info-2026-2026-02-oneOff"/);
+  assert.doesNotMatch(html, /popovertarget="income-info-2026-2026-03-oneOff"/);
   assert.match(html, /popovertarget="income-info-2026-year-oneOff"/);
   assert.match(html, /<dt>Начислено до НДФЛ<\/dt>/);
   assert.match(html, /<dt>Ставки НДФЛ<\/dt>/);
 });
 
-test('сводка показывает премию 30600 и её налог отдельно от необлагаемых 2500', () => {
+test('сводка показывает общий итог в таблице, а премию и необлагаемый подарок раскрывает одним нажатием', () => {
   const manual = { year: 2026, calc_mode: 'manual', locked: true,
     window_start: '2026-12-01', window_end: '2026-12-31' };
   const state = { income: {
@@ -112,7 +113,14 @@ test('сводка показывает премию 30600 и её налог о
     [['bonus', 30600, 36000, 5400], ['gift', 2500, 2500, 0]]);
   assert.deepEqual([totals.oneOff.net, totals.oneOff.gross, totals.oneOff.tax], [33100, 38500, 5400]);
   const html = renderIncomeReport(ctx);
-  assert.match(html, /Премия[\s\S]*?30\s600[\s\S]*?Начислено до НДФЛ<\/dt><dd>36\s000/);
-  assert.match(html, /Подарок[\s\S]*?2\s500[\s\S]*?Итого 33\s100/);
-  assert.doesNotMatch(html, /popovertarget="income-info-2026-2026-12-oneOff-1"/);
+  const december = html.match(/<tr data-income-month="2026-12">([\s\S]*?)<\/tr>/)[1];
+  const withoutPopovers = december.replace(/<div class="income-popover"[\s\S]*?<\/div>(?=\s*<\/div><\/td>)/g, '');
+  assert.match(withoutPopovers, /33\s100/);
+  assert.doesNotMatch(withoutPopovers, /Премия|Подарок|30\s600|2\s500/);
+  assert.equal([...december.matchAll(/popovertarget="income-info-2026-2026-12-oneOff/g)].length, 1);
+  for (const id of ['income-info-2026-2026-12-oneOff', 'income-info-2026-year-oneOff']) {
+    const details = html.split(`id="${id}" popover>`)[1].split('</ul>')[0];
+    assert.match(details, /Премия · 15\.12\.2026[\s\S]*?Начислено до НДФЛ<\/dt><dd>36\s000[\s\S]*?30\s600/);
+    assert.match(details, /Подарок · 25\.12\.2026[\s\S]*?не удерживается[\s\S]*?2\s500/);
+  }
 });
