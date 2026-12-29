@@ -239,15 +239,23 @@ export function deleteRow(store, domain, table, key) {
       deleteRow(store, 'income', 'periods', { id: p.id });
     }
   }
-  for (const [depDomain, depTable, depColumn] of DEPENDENTS[`${domain}|${table}`] ?? []) {
-    const value = row?.[Object.keys(key)[0]] ?? Object.values(key)[0];
+  const dependents = DEPENDENTS[`${domain}|${table}`] ?? [];
+  const value = row?.[Object.keys(key)[0]] ?? Object.values(key)[0];
+  function removeRelated(d, depTable, depColumn) {
+    if (d[depTable]) d[depTable] = d[depTable].filter(r => String(r[depColumn]) !== String(value));
+  }
+  for (const [depDomain, depTable, depColumn] of dependents) {
+    if (depDomain === domain) continue;
     store.update(depDomain, d => {
-      if (!d[depTable]) return;
-      d[depTable] = d[depTable].filter(r => String(r[depColumn]) !== String(value));
+      removeRelated(d, depTable, depColumn);
     });
   }
   store.update(domain, d => {
     if (!d[table]) return;
+    // Покупка, график и ручные суммы должны исчезнуть за один пересчёт.
+    for (const [depDomain, depTable, depColumn] of dependents) {
+      if (depDomain === domain) removeRelated(d, depTable, depColumn);
+    }
     if (domain === 'income' && table === 'periods' && row?.sick_leave_id) {
       const s = d.sick_leaves?.find(s => s.id === row.sick_leave_id);
       if (s) s[`${row.sick_payer}_pay_date`] = null;

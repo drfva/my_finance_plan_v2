@@ -139,7 +139,6 @@ export function createApp({ store, env = 'prod', client = null, onSignOut }) {
       gifts: ctx.state.gifts ?? {},
       until,
       years: ctx.years,
-      today: ctx.today,
       units: ctx.cfg.list('period_units'),
       goalKinds: Object.fromEntries(ctx.cfg.list('goal_kinds').map(k => [k.code, k.stage_code])),
     });

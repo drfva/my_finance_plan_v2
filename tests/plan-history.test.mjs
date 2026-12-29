@@ -5,6 +5,7 @@ import { changesBetween,reverseChanges,localPlanData } from '../src/core/plan-hi
 import { comparePlans,forecastChanges } from '../src/engine/plan-compare.js';
 import {createChangeToast,renderChangeToast} from '../src/ui/plan-changes.js';
 import {renderHistory} from '../src/ui/plan-history-view.js';
+import {createApp} from '../src/ui/app.js';
 import {createPlanCache} from '../src/core/plan-cache.js';
 import {simulate} from '../src/engine/allocation.js';
 import {createConfig} from '../src/core/config.js';
@@ -81,6 +82,65 @@ test('история сопоставляет составные ключи, д�
   assert.deepEqual(changes[0].key,{ym:'2027-01',category_id:'life',item_key:'1398'});
   const reversed=reverseChanges(after,{changes});
   assert.equal(reversed.state.facts.expense_facts[101].amount,1398);
+});
+
+test('окно выплаты, переход к году и редактор сезона обновляются до появления уведомления',async t=>{
+  const state=source(),year=new Date().getFullYear()+2;
+  state.income={periods:[],plan_years:[{year}],payout_slots:[{
+    year,sort_order:1,pay_day:20,month_offset:0,window_from_day:1,window_to_day:15,shift_rule:'back',title:'Аванс',
+  }]};
+  state.expenses.expense_categories[0].amount_seasons=[{from:'01-01',to:'02-05',amount:1300}];
+  const store=createStore({client:{rpc:async()=>({data:state})},historyStorage:storage(),setTimer:()=>1,clearTimer(){}});
+  await store.load();
+
+  // Перехватываем обновления разметки и клики на корне приложения.
+  // У уведомления отдельный контейнер, он не должен заново создавать поля ввода.
+  const clicks=[],toast={};
+  let draws=0,html='';
+  const root={
+    querySelector:()=>null,querySelectorAll:()=>[],
+    addEventListener(type,listener){if(type==='click')clicks.push(listener);},
+    set innerHTML(value){draws++;html=value;},
+  };
+  const elements={root,'sign-out':{addEventListener(){}},'change-toast-host':toast};
+  const globals={
+    location:{search:''},
+    window:{matchMedia:()=>({addEventListener(){}}),addEventListener(){},setInterval(){}},
+    document:{body:{classList:{remove(){}}},addEventListener(){},getElementById:id=>elements[id]??null},
+  };
+  for(const [key,value] of Object.entries(globals)){
+    const old=Object.getOwnPropertyDescriptor(globalThis,key);
+    t.after(()=>{if(old)Object.defineProperty(globalThis,key,old);else delete globalThis[key];});
+    globalThis[key]=value;
+  }
+  function click(name,value=''){
+    const attr=name.replace(/[A-Z]/g,letter=>'-'+letter.toLowerCase());
+    const target={dataset:{[name]:value},matches:()=>false,
+      closest(selector){return selector==='button'||selector===`[data-${attr}]`?this:null;}};
+    for(const listener of clicks)listener({target});
+  }
+  createApp({store}).start();
+  click('tab','settings');click('toggle','set:years');click('generateYear',String(year));
+  assert.match(html,/class="active" data-tab="periods"/);
+  await Promise.resolve();
+  click('openAdd');
+  assert.match(html,/<h2>Новая выплата/);
+  const before=draws;
+  click('addManual');
+  assert.doesNotMatch(html,/<h2>Новая выплата/);
+  assert.match(html,/Разовая выплата/);
+  await Promise.resolve();
+  assert.match(toast.innerHTML,/Добавлено: Разовая выплата/);
+  assert.equal(draws,before+1);
+  click('tab','categories');click('toggle','cat:life');
+  const season=JSON.stringify({table:'expense_categories',id:'life',index:0});
+  click('amountSeasonEdit',season);
+  assert.match(html,/amount-season-form/);
+  click('amountSeasonDelete',season);
+  assert.doesNotMatch(html,/amount-season-form/);
+  await Promise.resolve();
+  click('dismissChange');
+  assert.equal(store.history().length,3);
 });
 
 test('отмена: восстановление связанных удалений и защита изменённых полей',()=>{

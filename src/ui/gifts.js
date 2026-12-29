@@ -114,9 +114,6 @@ export function giftPlanCard(ctx, goal) {
     title: `План на ${year} год`,
     actions: `<span class="small-note" style="margin:0;">в копилке сейчас: ${esc(fmt.money(balance, goal.currency_code))}</span>`,
     body: `${giftPlanTable(ctx, goal)}
-      ${!list.length && (ctx.state.gifts?.gift_events ?? []).length
-        ? `<div class="small-note">Праздники этого года, которые уже прошли, в план не попадают — к ним копить нечего.
-           Посмотрите следующий год кнопками вверху страницы.</div>` : ''}
       ${list.length && periods ? `<div class="small-note">Это ${esc(fmt.money(Math.round(total / periods), goal.currency_code))} в среднем
         с каждой выплаты. Копится не поровну: к каждой дате приложение откладывает столько, чтобы успеть именно к ней.</div>` : ''}`,
   });

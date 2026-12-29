@@ -12,7 +12,12 @@ const add = (to, from) => {
   to.manualTax ||= Boolean(from.manualTax);
 };
 const monthBucket = month => ({ month, slots: new Map(), automatic: bucket(), oneOff: bucket(),
-  vacation: bucket(), sick: bucket(), missingSickDates: 0 });
+  oneOffEntries: [], vacation: bucket(), sick: bucket(), missingSickDates: 0 });
+
+function addOneOff(month, entry) {
+  month.oneOffEntries.push(entry);
+  add(month.oneOff, entry);
+}
 
 export function buildIncomeReport({ state, income, year }) {
   const months = new Map(Array.from({ length: 12 }, (_, i) => {
@@ -43,12 +48,21 @@ export function buildIncomeReport({ state, income, year }) {
       }
     } else if (!isSalaryPeriod(p)) {
       const m = get(p.pay_date);
-      if (m) { add(m.oneOff, { net: r.salary, gross: r.gross, tax: r.tax, parts: r.taxParts }); hasData = true; }
+      if (m) {
+        addOneOff(m, { date: p.pay_date, kind: p.manual_kind, title: p.note,
+          net: r.salary, gross: r.gross, tax: r.tax, parts: r.taxParts });
+        hasData = true;
+      }
     }
     // Старые разовые доходы, прикреплённые к выплате, остаются разовыми в сводке.
     for (const e of r.extras ?? []) {
-      const m = get(extras.get(e.extra_income_id)?.date || p.pay_date);
-      if (m) { add(m.oneOff, { net: e.amount, gross: e.amount }); hasData = true; }
+      const extra = extras.get(e.extra_income_id);
+      const date = extra?.date || p.pay_date;
+      const m = get(date);
+      if (m) {
+        addOneOff(m, { date, title: extra?.note, net: e.amount, gross: e.amount, tax: 0 });
+        hasData = true;
+      }
     }
     for (const v of r.vacations ?? []) {
       if (!vacationParts.has(v.vacation_id)) vacationParts.set(v.vacation_id, bucket());
@@ -75,6 +89,8 @@ export function buildIncomeReport({ state, income, year }) {
   }
   const totals = monthBucket('year');
   for (const m of months.values()) {
+    m.oneOffEntries.sort((a, b) => a.date.localeCompare(b.date));
+    totals.oneOffEntries.push(...m.oneOffEntries);
     for (const [key, value] of m.slots) totals.slots.set(key, (totals.slots.get(key) ?? 0) + value);
     for (const key of ['automatic', 'oneOff', 'vacation', 'sick']) add(totals[key], m[key]);
     totals.missingSickDates += m.missingSickDates;

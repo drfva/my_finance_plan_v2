@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { buildIncomeReport } from '../src/engine/income-report.js';
 import { renderIncomeReport } from '../src/ui/income-report.js';
 import { createFormat } from '../src/core/format.js';
+import { computeIncome } from '../src/engine/income.js';
 
 const fmt = createFormat({ locale: 'ru-RU', currency: 'RUB', currencies: [{ code: 'RUB', symbol: '₽' }] });
 function fixture() {
@@ -86,9 +87,32 @@ test('таблица доходов: порядок столбцов, подск
   assert.deepEqual([...header.matchAll(/<th[^>]*>(.*?)<\/th>/g)].map(m => m[1]),
     ['Месяц', 'Первая часть', 'Остаток оклада', 'Всего', 'Разовые выплаты', 'Общий доход']);
   assert.match(html, /popovertarget="income-info-2026-2026-01-automatic"/);
-  assert.match(html, /popovertarget="income-info-2026-2026-01-oneOff"/);
-  assert.doesNotMatch(html, /popovertarget="income-info-2026-2026-02-oneOff"/);
+  assert.match(html, /popovertarget="income-info-2026-2026-01-oneOff-1"/);
+  assert.doesNotMatch(html, /popovertarget="income-info-2026-2026-02-oneOff-/);
   assert.match(html, /popovertarget="income-info-2026-year-oneOff"/);
   assert.match(html, /<dt>Начислено до НДФЛ<\/dt>/);
   assert.match(html, /<dt>Ставки НДФЛ<\/dt>/);
+});
+
+test('сводка показывает премию 30600 и её налог отдельно от необлагаемых 2500', () => {
+  const manual = { year: 2026, calc_mode: 'manual', locked: true,
+    window_start: '2026-12-01', window_end: '2026-12-31' };
+  const state = { income: {
+    periods: [
+      { ...manual, id: 'bonus', manual_kind: 'bonus', pay_date: '2026-12-15', income_net: 30600, taxable: true },
+      { ...manual, id: 'gift', manual_kind: 'gift', pay_date: '2026-12-25', income_net: 2500, taxable: false },
+    ],
+    tax_scales: [{ id: 'tax', valid_from_year: 2026, cumulative: true }],
+    tax_brackets: [{ scale_id: 'tax', rate: 15, up_to: null }],
+  } };
+  const cfg = { get: key => ({ calendar_code: 'ru', base_currency: 'RUB', avg_days_in_month: 29.3 })[key], list: () => [] };
+  const ctx = { state, income: computeIncome(state, cfg), fmt, year: 2026 };
+  const { months, totals } = buildIncomeReport(ctx);
+  assert.deepEqual(months[11].oneOffEntries.map(({ kind, net, gross, tax }) => [kind, net, gross, tax]),
+    [['bonus', 30600, 36000, 5400], ['gift', 2500, 2500, 0]]);
+  assert.deepEqual([totals.oneOff.net, totals.oneOff.gross, totals.oneOff.tax], [33100, 38500, 5400]);
+  const html = renderIncomeReport(ctx);
+  assert.match(html, /Премия[\s\S]*?30\s600[\s\S]*?Начислено до НДФЛ<\/dt><dd>36\s000/);
+  assert.match(html, /Подарок[\s\S]*?2\s500[\s\S]*?Итого 33\s100/);
+  assert.doesNotMatch(html, /popovertarget="income-info-2026-2026-12-oneOff-1"/);
 });

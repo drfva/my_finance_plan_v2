@@ -35,9 +35,16 @@ export async function seedGuideData({rpc,user,account,today}) {
   state.debts.installments=[{id:'guide-installment',title:'Ноутбук',total:60000,parts:4,every_n:1,period_unit:'month',first_date:`${year}-02-05`,sort_order:1}];
   const schedule=buildInstallmentSchedule(state.debts.installments[0],createConfig(state).list('period_units'));
   state.debts.installment_payments=schedule;
+  // Погашенные покупки для проверки архива. Даты идут до первых выплат примера.
+  state.debts.installments.push({id:'guide-paid',title:'Наушники',total:4000,parts:2,every_n:1,period_unit:'month',first_date:`${year-2}-10-05`,sort_order:2});
+  state.debts.installment_payments.push(...buildInstallmentSchedule(state.debts.installments[1]));
+  state.debts.credit_card_ops.push(
+    {id:'guide-old-op',card_id:'card-1',op_date:`${year-2}-10-07`,amount:3000,kind:'spend',title:'Книги',sort_order:2},
+    {id:'guide-old-pay',card_id:'card-1',op_date:`${year-2}-10-21`,amount:3000,kind:'payment',title:'Возврат на карту',sort_order:3});
   const cfg=createConfig(state);
   state.income.periods=[...state.income.periods.filter(p=>p.pay_date<=today),...generateYear(state,cfg,year,{round:cfg.formatter().round}),
-    {id:'guide-bonus',year,title:'Разовая выплата',pay_date:`${year}-02-12`,window_start:`${year}-02-01`,window_end:`${year}-02-28`,calc_mode:'manual',income_net:10000,income_manual:true,taxable:false,manual_kind:'side_job',note:'Пример подработки'}];
+    {id:'guide-bonus',year,title:'Разовая выплата',pay_date:`${year}-02-12`,window_start:`${year}-02-01`,window_end:`${year}-02-28`,calc_mode:'manual',income_net:31320,income_manual:true,taxable:true,manual_kind:'bonus',note:'Премия за проект'},
+    {id:'guide-side-job',year,title:'Разовая выплата',pay_date:`${year}-02-14`,window_start:`${year}-02-01`,window_end:`${year}-02-28`,calc_mode:'manual',income_net:2500,income_manual:true,taxable:false,manual_kind:'side_job',note:'Пример подработки'}];
   state.facts.expense_facts=[{category_id:'cat-life',item_key:'food',ym:`${year}-01`,amount:19000},
     {category_id:'cat-life',item_key:'transport',ym:`${year}-01`,amount:10500}];
   dirty.add('facts');

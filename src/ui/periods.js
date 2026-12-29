@@ -6,17 +6,11 @@ import { freezePeriods } from '../engine/allocation.js';
 import { generateYear } from '../engine/income.js';
 import { monthlyAmountOn, categoryPercentOn } from '../engine/expenses.js';
 import { familyContributionControl, familyRuleDescription } from './family.js';
+import { MANUAL_KINDS, manualIncomeTitle } from './income-kinds.js';
 
 export const code = 'periods';
 export const title = () => 'Доходы';
 export const hasYears = true;
-
-const MANUAL_KINDS = [
-  { value: 'bonus', label: 'Премия', taxable: true },
-  { value: 'side_job', label: 'Подработка', taxable: true },
-  { value: 'gift', label: 'Подарок', taxable: false },
-];
-const KIND_TITLES = Object.fromEntries(MANUAL_KINDS.map(k => [k.value, k.label.toLowerCase()]));
 
 const defaultDraft = ctx => ({ pay_date: ctx.today, income_net: '', note: '', window: ctx.today.slice(0, 7),
   kind: 'bonus', taxable: true });
@@ -42,7 +36,7 @@ function head(ctx, r) {
   const debts = Object.values(r.debtPayments).reduce((s, x) => s + x, 0) + r.installmentsTotal;
   const pills = [
     p.sick_leave_id ? pill('больничный') : p.calc_mode === 'manual'
-      ? pill(`${KIND_TITLES[p.manual_kind] ?? 'разовая'}${p.taxable === false ? ', без налога' : ''}`) : '',
+      ? pill(`${manualIncomeTitle(p.manual_kind).toLowerCase()}${p.taxable === false ? ', без налога' : ''}`) : '',
     p.locked ? pill('🔒 зафиксирована') : '',
     r.income.vacationPay > 0.5 ? pill(`отпускные ${fmt.money(r.income.vacationPay)}`) : '',
     r.income.sickPay > 0.5 ? pill(`больничный ${fmt.money(r.income.sickPay)}`) : '',

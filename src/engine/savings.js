@@ -327,7 +327,7 @@ export function giftAmountForYear(eventId, amounts, year) {
 
 /* Развернуть циклы и праздники в этапы и траты.
    Возвращает новые goal_milestones и goal_transactions и признак changed. */
-export function syncGenerated({ savings = {}, gifts = {}, until, years = [], today, units = [], goalKinds = {} }) {
+export function syncGenerated({ savings = {}, gifts = {}, until, years = [], units = [], goalKinds = {} }) {
   const goals = savings.goals ?? [];
   const goalIds = new Set(goals.map(g => g.id));
   const giftsGoal = goals.find(g => (goalKinds[g.kind_code] ?? g.kind_code) === 'gifts' || g.kind_code === 'gifts');
@@ -363,18 +363,26 @@ export function syncGenerated({ savings = {}, gifts = {}, until, years = [], tod
   }
 
   const amounts = gifts.gift_event_amounts ?? [];
+  const existingGifts = new Set([
+    ...(savings.goal_milestones ?? []).filter(m => m.source === 'gift').map(m => m.id),
+    ...(savings.goal_transactions ?? []).filter(t => t.source === 'gift').map(t => t.milestone_id),
+  ]);
   for (const e of gifts.gift_events ?? []) {
     const goalId = e.goal_id && goalIds.has(e.goal_id) ? e.goal_id : giftsGoal?.id;
     if (!goalId || !e.day || !e.month) continue;
-    const ys = e.repeat_kind === 'once' ? [Number(e.base_year)].filter(Boolean) : years;
+    const ownAmounts = amounts.filter(a => a.event_id === e.id);
+    const budgetYears = new Set(ownAmounts.map(a => Number(a.year)));
+    const firstYear = Number(e.base_year) || Math.min(...budgetYears);
+    const once = e.repeat_kind === 'once';
+    const ys = once ? [Number(e.base_year)].filter(Boolean) : years;
     for (const y of ys) {
-      const date = clampDay(y, e.month, e.day);
-      // повторяющийся праздник задним числом не планируем
-      if (e.repeat_kind !== 'once' && today && date < today) continue;
-      const amount = giftAmountForYear(e.id, amounts, y);
-      const title = `${e.title || 'Праздник'} ${y}`;
       const msId = `gift:${e.id}:${y}`;
+      // Дата в прошлом остаётся в плане. Более ранний год требует записанного бюджета или этапа.
+      if (!once && y < firstYear && !budgetYears.has(y) && !existingGifts.has(msId)) continue;
       if (edited.has(msId)) continue;
+      const date = clampDay(y, e.month, e.day);
+      const amount = giftAmountForYear(e.id, ownAmounts, y);
+      const title = `${e.title || 'Праздник'} ${y}`;
       wantMs.push({
         id: msId, goal_id: goalId, title, target: amount, deadline: date,
         source: 'gift', source_ref: e.id, occurrence_key: String(y), user_edited: false, sort_order: 0,

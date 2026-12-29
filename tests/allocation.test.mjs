@@ -302,7 +302,7 @@ test('цикл: даты повторов, пропуски и ручная пр
   assert.equal(again.changed, false);
 });
 
-test('подарки: сумма переходит на следующий год, прошедшие даты не планируются', () => {
+test('подарки: сумма переходит на следующий год, прошедшие даты остаются в плане', () => {
   const amounts = [{ event_id: 'mom', year: 2027, amount: 10000 }, { event_id: 'mom', year: 2029, amount: 15000 }];
   assert.equal(giftAmountForYear('mom', amounts, 2028), 10000);
   assert.equal(giftAmountForYear('mom', amounts, 2030), 15000);
@@ -317,10 +317,11 @@ test('подарки: сумма переходит на следующий го
       ],
       gift_event_amounts: amounts,
     },
-    years: [2027, 2028], today: '2027-04-01',
+    years: [2026, 2027, 2028],
   });
   assert.deepEqual(r.goal_milestones.map(m => [m.title, m.target, m.deadline]), [
-    ['ДР мамы 2028', 10000, '2028-03-15'],       // 15.03.2027 уже прошло
+    ['ДР мамы 2027', 10000, '2027-03-15'],
+    ['ДР мамы 2028', 10000, '2028-03-15'],
     ['Свадьба Оли 2028', 0, '2028-06-20'],
   ]);
 });
@@ -367,6 +368,24 @@ const run = st => simulate(st, createConfig(st));
 const goal = (id, extra = {}) => ({ id, title: id, kind_code: 'bucket', currency_code: 'RUB', priority: 1, target_amount: 0, deadline: null, starting_balance: 0, pace_amount: 0, completed: false, ...extra });
 const unevenPayouts = amounts => amounts.map((income_net, i) => ({ id: `u${i}`, year: 2028,
   pay_date: `2028-${String(i + 1).padStart(2, '0')}-15`, calc_mode: 'manual', income_net, locked: false }));
+
+test('подарки: восстанавливаем пропущенное списание 2026 года ровно один раз', () => {
+  const g = goal('gifts', { kind_code: 'gifts', starting_balance: 15000 });
+  const st = plan({ goals: [g], periods: [] });
+  const gifts = {
+    gift_events: [{ id: 'holiday', title: 'Праздник', month: 12, day: 23, repeat_kind: 'yearly', base_year: 2026 }],
+    gift_event_amounts: [{ event_id: 'holiday', year: 2026, amount: 10000 }],
+  };
+  const args = { gifts, years: [2025, 2026, 2027] };
+  const generated = syncGenerated({ ...args, savings: st.savings });
+  assert.deepEqual(generated.goal_transactions.map(t => t.date), ['2026-12-23', '2027-12-23']);
+  const { goal_milestones, goal_transactions } = generated;
+  Object.assign(st.savings, { goal_milestones, goal_transactions });
+  const sim = simulate(st, createConfig(st), { today: '2026-12-28' });
+  assert.equal(goalBalanceAt(sim, g, goal_transactions, '2026-12-22'), 15000);
+  assert.equal(goalBalanceAt(sim, g, goal_transactions, '2026-12-28'), 5000);
+  assert.equal(syncGenerated({ ...args, savings: st.savings }).changed, false);
+});
 
 test('разовая выплата: проценты от начисленного считаются от её суммы, независимо от оклада', () => {
   const st = plan({

@@ -189,13 +189,25 @@ input:disabled,select:disabled{background:var(--surface-3);color:var(--muted);cu
 .redist-row{display:grid;grid-template-columns:1fr 140px;gap:12px;align-items:center;padding:12px 0;border-bottom:1px solid var(--line);}
 .redist-row .hint{font-size:12px;color:var(--muted);}
 .item-row.wd-row{grid-template-columns:140px 1fr 120px auto;}
-.item-row.op-row{grid-template-columns:140px 120px 1fr 120px auto;}
+.item-row.op-row{grid-template-columns:minmax(150px,1fr) minmax(100px,1.4fr) minmax(140px,1.25fr) minmax(92px,1fr) auto;}
+.item-row.op-row>*{min-width:0;}
+.debt-heading{margin:20px 0 12px;font-size:16px;}
+.debt-delete{margin-left:auto;}
+.debt-archive{justify-self:start;align-self:flex-start;}
+.debt-operation-actions{gap:8px;margin-block:12px;}
+.installment-fields{display:grid;grid-template-columns:minmax(160px,2fr) minmax(100px,1fr) minmax(72px,.65fr) minmax(80px,.65fr) minmax(110px,1fr) minmax(155px,1.3fr);gap:12px;align-items:end;}
+.installment-fields>*{min-width:0;}
+@media(max-width:930px){.installment-fields{grid-template-columns:repeat(3,minmax(0,1fr));}}
+@media(max-width:600px){
+  .installment-fields{grid-template-columns:repeat(2,minmax(0,1fr));}
+  .installment-fields>:first-child,.installment-fields>:last-child{grid-column:1/-1;}
+}
+.goal-progress-caption{overflow-wrap:anywhere;}
+.goal-progress-caption b{color:var(--ink);}
 .item-row.ip-row{grid-template-columns:150px 1fr auto auto;}
 @media (max-width:560px){
   .item-row.wd-row{grid-template-columns:1fr 1fr auto;}
   .item-row.wd-row [data-wd-note]{grid-column:1 / -1;order:-1;}
-  .item-row.op-row{grid-template-columns:1fr 1fr auto;}
-  .item-row.op-row [data-cop-note]{grid-column:1 / -1;}
 }
 .debt-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin:12px 0 16px;}
 .debt-stats > *{background:var(--surface-2);border-radius:var(--r-sm);padding:14px 16px;}
@@ -450,6 +462,8 @@ input.own{border-color:var(--accent);box-shadow:inset 2px 0 0 var(--accent);font
 
   /* строки-конструкторы в одну колонку */
   .item-row,.item-row.wd-row,.item-row.op-row,.item-row.ip-row{grid-template-columns:1fr!important;gap:8px;}
+  .item-row.op-row,.item-row.ip-row{padding:12px 0;border-bottom:1px solid var(--line);}
+  .item-row.op-row button,.item-row.ip-row button{justify-self:end;}
   .ms-row{grid-template-columns:1fr!important;gap:8px;padding:14px 0;}
   .ms-foot{margin-top:2px;}
   .sub-section{padding:12px;}
@@ -518,6 +532,9 @@ button.goal-currency-option{display:flex;flex-direction:column;align-items:cente
 button.goal-currency-option[aria-pressed=true]{border-color:var(--accent);background:var(--accent-soft);color:var(--accent-ink);}
 .period-card[data-past-anchor]{scroll-margin-top:150px;}
 .income-value{display:inline-flex;align-items:center;gap:6px;}
+.income-one-offs{display:grid;gap:6px;}
+.income-one-off{display:flex;gap:10px;align-items:center;justify-content:space-between;}
+.income-one-off-name{color:var(--muted);font-size:.86em;max-width:13rem;white-space:normal;overflow-wrap:anywhere;text-align:left;}
 button.income-info{display:inline-flex;align-items:center;justify-content:center;min-height:28px;width:28px;padding:0;}
 .income-popover{box-sizing:border-box;max-width:420px;width:calc(100vw - 32px);max-height:80vh;overflow:auto;padding:22px;border:1px solid var(--line);border-radius:18px;background:var(--surface);color:var(--ink);box-shadow:0 16px 60px #0005;text-align:left;}
 .income-popover dl{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:16px 0;}

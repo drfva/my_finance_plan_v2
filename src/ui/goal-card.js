@@ -43,7 +43,7 @@ export function renderGoalCard(ctx,g,options,helpers){
    ${canEdit&&g.completed&&balance>.5?button({action:'redistribute',value:g.id,label:'Раздать остаток другим целям',cls:'ghost small'}):''}
    ${canEdit&&canDelete?delButton({domain:'savings',table:'goals',key:{id:g.id},label:'Удалить копилку',cls:'ghost small danger-text',confirm:`Удалить «${g.title}» вместе с этапами, движениями и ручными суммами?`}):''}</div>`;
  function stageRow(m){
-  const stage=stages.get(m.id),current=stage===active?currentStage:goalMilestoneAt(sim,g,stage.index,ctx.today),open=ui.open.has(`goal-stage:${m.id}`),generated=m.source&&m.source!=='manual';
+  const stage=stages.get(m.id),current=stage.index===active?.index?currentStage:goalMilestoneAt(sim,g,stage.index,ctx.today),open=ui.open.has(`goal-stage:${m.id}`),generated=m.source&&m.source!=='manual';
   return `<section class="goal-stage" data-scroll-row="${esc(m.id)}"><div class="goal-stage-head">
    ${input({edit:'savings|goal_milestones|title',key:{id:m.id},value:m.title,cls:'goal-stage-title',ariaLabel:`Название этапа ${m.title||'без названия'}`,disabled:!canEdit})}
    <span class="goal-stage-forecast">${status(m)}</span>

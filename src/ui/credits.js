@@ -4,6 +4,7 @@ import { esc, card, table, input, select, addButton, delButton, pill } from './d
 import { uid } from './edit.js';
 import { cardForecast } from '../engine/allocation.js';
 import { cycleStatus } from '../engine/debts.js';
+import { archiveToggle, partitionCardOps } from './debt-archive.js';
 
 export const code = 'credits';
 export const title = () => 'Кредиты';
@@ -33,29 +34,35 @@ export function render(ctx) {
       : fc.cycle?.closed
         ? pill(`закроется ${fmt.date(fc.cycle.closed)} — ${fc.cycle.closed <= fc.cycle.deadline ? 'в срок' : 'позже срока'}`, fc.cycle.closed <= fc.cycle.deadline ? 'ok' : 'danger')
         : pill(`не успевает закрыться до ${fmt.date(fc.state.deadline)}`, 'danger');
-    const own = ops.filter(o => o.card_id === c.id).sort((a, b) => ((a.op_date || '') < (b.op_date || '') ? -1 : 1));
-    const opRows = own.map(o => `<div class="item-row op-row" style="grid-template-columns:1fr 1.4fr 1fr 1fr auto;align-items:center;">
+    const open = ui.open.has(`card:${c.id}`);
+    const archiveKey = `archive:credit:${c.id}`;
+    const showArchive = ui.open.has(archiveKey);
+    const own = ops.filter(o => o.card_id === c.id);
+    const {active, archived} = partitionCardOps(own, fc.state, ctx.today);
+    const opRow = o => `<div class="item-row op-row">
       ${input({ edit: 'debts|credit_card_ops|op_date', key: { id: o.id }, value: o.op_date, type: 'date', disabled: !canEdit })}
-      ${input({ edit: 'debts|credit_card_ops|title', key: { id: o.id }, value: o.title, disabled: !canEdit })}
+      ${input({ edit: 'debts|credit_card_ops|title', key: { id: o.id }, value: o.title, placeholder: 'Название операции', disabled: !canEdit })}
       ${select({ edit: 'debts|credit_card_ops|kind', key: { id: o.id }, value: o.kind, disabled: !canEdit,
         options: [{ value: 'spend', label: 'трата' }, { value: 'payment', label: 'погашение вне плана' }] })}
       ${input({ edit: 'debts|credit_card_ops|amount', key: { id: o.id }, value: o.amount, type: 'money', disabled: !canEdit })}
-      ${canEdit ? delButton({ domain: 'debts', table: 'credit_card_ops', key: { id: o.id } }) : ''}
-    </div>`).join('');
+      ${canEdit ? delButton({ domain: 'debts', table: 'credit_card_ops', key: { id: o.id },
+        label: o.kind === 'spend' ? 'Удалить покупку' : 'Удалить погашение', cls: 'ghost small danger-text',
+        confirm: `Удалить ${o.kind === 'spend' ? 'покупку' : 'погашение'}${o.title ? ` «${o.title}»` : ''} от ${fmt.date(o.op_date)} на ${fmt.money(o.amount, c.currency_code)}? План погашения карты пересчитается.` }) : ''}
+    </div>`;
 
-    const payRows = sim.rows.filter(r => (r.debtPayments[c.id] ?? 0) > 0.5).map(r => `<tr>
+    const payRows = open ? sim.rows.filter(r => (r.debtPayments[c.id] ?? 0) > 0.5
+      && (showArchive || r.period.pay_date > ctx.today || (fc.state.cycleStart && r.period.pay_date >= fc.state.cycleStart))).map(r => `<tr>
       <td>${esc(fmt.date(r.period.pay_date))}</td>
       <td class="num">${esc(fmt.money(r.cardBefore[c.id]?.debt ?? 0, c.currency_code))}</td>
       <td class="num">${esc(fmt.money(r.debtPayments[c.id]))}</td>
-      <td>${esc(r.cardBefore[c.id]?.deadline ? fmt.date(r.cardBefore[c.id].deadline) : '')}</td></tr>`);
+      <td>${esc(r.cardBefore[c.id]?.deadline ? fmt.date(r.cardBefore[c.id].deadline) : '')}</td></tr>`) : [];
 
-    const cycles = (sim.cardCycles[c.id] ?? []).map(cy => {
+    const cycles = (sim.cardCycles[c.id] ?? []).filter(cy => open && (showArchive || !cy.closed || cy.closed > ctx.today)).map(cy => {
       const [label, cls] = STATUS[cycleStatus(cy, sim.planEnd)];
       return `<tr><td>${esc(fmt.date(cy.start))}</td><td>${esc(fmt.date(cy.deadline))}</td>
         <td>${cy.closed ? esc(fmt.date(cy.closed)) : '—'}</td><td>${pill(label, cls)}</td></tr>`;
     });
 
-    const open = ui.open.has(`card:${c.id}`);
     const rep = repayment(c, ops, fc.state, ctx.today);
     return card({
       body: `
@@ -64,7 +71,7 @@ export function render(ctx) {
           <div style="width:150px;">${input({ edit: 'debts|credit_cards|credit_limit', key: { id: c.id }, value: c.credit_limit, type: 'money', placeholder: 'Лимит', disabled: !canEdit })}</div>
           <div style="width:170px;">${input({ edit: 'debts|credit_cards|grace_days', key: { id: c.id }, value: c.grace_days, type: 'int', placeholder: 'Льготный период, дней', disabled: !canEdit })}</div>
           <div style="width:110px;">${select({ edit: 'debts|credit_cards|currency_code', key: { id: c.id }, value: c.currency_code, options: currencies, disabled: !canEdit })}</div>
-          ${canEdit ? delButton({ domain: 'debts', table: 'credit_cards', key: { id: c.id }, confirm: `Удалить карту «${c.title}» с операциями и погашениями?` }) : ''}
+          ${canEdit ? delButton({ domain: 'debts', table: 'credit_cards', key: { id: c.id }, label: 'Удалить карту', cls: 'ghost small danger-text', confirm: `Удалить карту «${c.title}» с операциями и погашениями?` }) : ''}
         </div>
         <div class="debt-stats row wrap" style="margin-top:10px;">
           <div><div class="v num">${esc(fmt.money(fc.state.debt, c.currency_code))}</div><div class="l">долг сегодня</div></div>
@@ -76,11 +83,17 @@ export function render(ctx) {
           ? `Погашено ${esc(fmt.money(rep.paid, c.currency_code))} из ${esc(fmt.money(rep.spent, c.currency_code))} долга текущего периода`
           : 'Долг закрыт'}</div>
         <div class="row wrap" style="gap:8px;margin-top:8px;">${status}
-          <button class="ghost small" data-toggle="card:${esc(c.id)}">${open ? 'свернуть' : 'операции и график'}</button></div>
+          <button class="ghost small" data-toggle="card:${esc(c.id)}" aria-expanded="${open}">${open ? 'Свернуть' : `Операции и график${active.length ? ` (${active.length})` : ''}`}</button></div>
         ${open ? `
-          <div class="small-note" style="margin-top:12px;">Операции: трата открывает льготный период, погашение вне плана его закрывает.</div>
-          ${opRows}
-          ${canEdit ? addButton({ domain: 'debts', table: 'credit_card_ops', label: '+ операция', row: { id: uid('op'), card_id: c.id, op_date: ctx.today, amount: 0, kind: 'spend', title: '', sort_order: own.length + 1 } }) : ''}
+          <h3 class="debt-heading">Текущие и будущие операции</h3>
+          ${active.map(opRow).join('') || '<p class="small-note">Нет открытых покупок и будущих операций.</p>'}
+          <div class="row wrap between debt-operation-actions">
+            ${canEdit ? addButton({ domain: 'debts', table: 'credit_card_ops', label: '+ операция', row: { id: uid('op'), card_id: c.id, op_date: ctx.today, amount: 0, kind: 'spend', title: '', sort_order: own.length + 1 } }) : ''}
+            ${archiveToggle(archiveKey, showArchive, archived.length)}
+          </div>
+          ${showArchive && archived.length ? `<h3 class="debt-heading">Погашенные покупки и прошлые погашения</h3>
+            <p class="small-note">Для списка покупок считаем, что первыми погашаются самые ранние траты.</p>
+            ${archived.map(opRow).join('')}` : ''}
           ${payRows.length ? table({ head: ['Выплата', { title: 'Долг до', cls: 'num' }, { title: 'Погашение', cls: 'num' }, 'Срок'], rows: payRows }) : '<div class="small-note">Погашений по плану нет.</div>'}
           ${cycles.length ? table({ head: ['Период с', 'Срок', 'Закрыт', 'Статус'], rows: cycles }) : ''}
         ` : ''}`,

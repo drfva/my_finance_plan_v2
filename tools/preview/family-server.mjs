@@ -89,6 +89,10 @@ allowed.add('expense_tracking_set_category_fact');
 const json=(res,data,status=200)=>{res.writeHead(status,{'Content-Type':'application/json'});res.end(JSON.stringify(data));};
 const server=http.createServer(async(req,res)=>{
   const address=new URL(req.url,'http://localhost');
+  // Локальная проверка относительных ссылок при публикации в GitHub Pages.
+  if (address.pathname.startsWith('/my_finance_plan_v2/')) {
+    address.pathname = address.pathname.slice('/my_finance_plan_v2'.length);
+  }
   try{
     if(address.pathname==='/rpc'&&req.method==='POST'){
       const chunks=[];for await(const chunk of req)chunks.push(chunk);const payload=JSON.parse(Buffer.concat(chunks));
